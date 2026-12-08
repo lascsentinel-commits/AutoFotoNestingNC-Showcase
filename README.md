@@ -38,3 +38,12 @@ flowchart LR
 * **Acceso Privado al Código Fuente (Empresas / Desarrolladores):** Cotización directa bajo licencia comercial.
 
 📩 **Contacto para Demo / Licencias:** [correof1553@gmail.com](mailto:correof1553@gmail.com) · Autor: **Dhani Amit Elgueta Ríos (LASC Sentinel)**
+
+---
+
+## 🤝 Cómo Contribuir (Humanos e IA)
+
+¡Las mejoras de la comunidad y las propuestas asistidas por **IA** (Claude, Antigravity, Cursor, Copilot, ChatGPT) son bienvenidas mediante **Fork + Pull Request**!
+
+- Lee la guía paso a paso en [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+- Nadie modifica la rama principal directamente: envía tu PR desde un Fork y el Owner lo revisará tras pasar los escáneres gratuitos de seguridad.
