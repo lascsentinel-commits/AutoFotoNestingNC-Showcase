@@ -1,0 +1,14 @@
+
+# Security hygiene (LASC Security Guardian)
+.env
+.env.*
+!.env.example
+.backups/
+**/.backups/
+*.bak*
+*.pyc
+__pycache__/
+*.db
+*.sqlite*
+*.pem
+*.key
