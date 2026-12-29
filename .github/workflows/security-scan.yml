@@ -26,6 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Gitleaks Secret Scan (HEAD)
+        id: gitleaks
         run: |
           GITLEAKS_VER="8.30.1"
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
@@ -33,6 +34,8 @@ jobs:
           /tmp/gitleaks detect --source . --no-git --no-banner --redact=100 --exit-code 1
 
       - name: Runtime & EOL Security Gate (Node.js / Python / Docker)
+        id: runtime_gate
+        if: ${{ !cancelled() }}
         run: |
           python3 - << 'PY'
           import json, os, re, sys, urllib.request
@@ -188,6 +191,8 @@ jobs:
           PY
 
       - name: OSV-Scanner Dependency Audit (CRITICAL/HIGH)
+        id: osv
+        if: ${{ !cancelled() }}
         run: |
           OSV_VER="2.8.1"
           curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_linux_amd64" -o /tmp/osv-scanner
@@ -222,6 +227,8 @@ jobs:
           fi
 
       - name: Trivy Vulnerability & Misconfig Scan (IaC/Docker/OS)
+        id: trivy
+        if: ${{ !cancelled() }}
         run: |
           TRIVY_VER="0.77.0"
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/trivy_${TRIVY_VER}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
@@ -237,19 +244,48 @@ jobs:
           sarif_file: /tmp/trivy.sarif
         continue-on-error: true
 
-      - name: Abrir Issue de alerta por correo si falla escaneo programado
-        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      - name: Set up Python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Bandit (HIGH) & Ruff Security Scan
+        id: bandit
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install --quiet --upgrade pip bandit ruff
+          bandit -r . -lll --skip B404,B603,B607,B110,B112 -x ./.git,./.venv,./tests,./node_modules,./.backups
+          ruff check --select S113,S310,S324,S501,S506,S602,S608,S701 --exclude .git,.venv,tests,node_modules,.backups . || true
+
+      - name: Abrir Issue de alerta por correo si falla escaneo
+        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'master')))
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          ALERT_USER: "lascsentinel-commits"
+          RES_GITLEAKS: ${{ steps.gitleaks.outcome }}
+          RES_RUNTIME: ${{ steps.runtime_gate.outcome }}
+          RES_OSV: ${{ steps.osv.outcome }}
+          RES_TRIVY: ${{ steps.trivy.outcome }}
         run: |
           gh label create "security-alert" --repo "$REPO" --color "B60205" --description "Alerta automática de escaneo de seguridad" --force || true
           EXISTING=$(gh issue list --repo "$REPO" --label "security-alert" --state open --json number --jq '.[0].number // empty')
-          BODY="Se detectaron vulnerabilidades críticas/altas, runtimes desactualizados/EOL o secretos en el escaneo automático.\n\n- **Ejecución:** $RUN_URL\n- **Rama:** $REF_NAME"
+          BODY="@$ALERT_USER
+          Se detectaron vulnerabilidades críticas/altas, runtimes desactualizados/EOL o secretos en el escaneo automático.
+
+          - **Ejecución:** $RUN_URL
+          - **Rama / Evento:** $REF_NAME ($EVENT_NAME)
+          - **Gitleaks:** $RES_GITLEAKS
+          - **Runtime & EOL Gate:** $RES_RUNTIME
+          - **OSV-Scanner:** $RES_OSV
+          - **Trivy:** $RES_TRIVY"
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$REPO" --body "$BODY"
           else
-            gh issue create --repo "$REPO" --title "🚨 [LASC Security Scan] Fallo o vulnerabilidad crítica detectada" --label "security-alert" --body "$BODY"
+            gh issue create --repo "$REPO" --title "🚨 [LASC Security Scan] Fallo o vulnerabilidad crítica detectada" --label "security-alert" --assignee "$ALERT_USER" --body "$BODY" || \
+              gh issue create --repo "$REPO" --title "🚨 [LASC Security Scan] Fallo o vulnerabilidad crítica detectada" --label "security-alert" --body "$BODY"
           fi
